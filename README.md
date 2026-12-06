@@ -21,7 +21,9 @@ python src/download_data.py          # fetches studentVle.csv (~433 MB) and veri
 python src/prepare.py && python src/train.py && pytest
 streamlit run app.py
 ```
-Test ROC-AUC rises from 0.712 (day 14) to 0.721 (day 28), 0.791 (day 56) and 0.813 (day 84). See `SYSTEM_CARD.md` for the operating point, subgroup failure modes and monitoring plan.
+Windows PowerShell 5.1: run the commands one at a time (or use `;` instead of `&&`).
+
+Expected: `16 passed`, then the dashboard at http://localhost:8501. Offline: `python src/download_data.py --from-zip path/to/oulad.zip`.
 
 ## Headline results (test set = 2014J, cutoff day 28)
 | Model | Test ROC-AUC | Test PR-AUC |
@@ -31,7 +33,7 @@ Test ROC-AUC rises from 0.712 (day 14) to 0.721 (day 28), 0.791 (day 56) and 0.8
 | **Logistic regression (deployed)** | **0.721** | **0.586** |
 | Hist. gradient boosting | 0.719 | 0.592 |
 
-Test ROC-AUC rises from about 0.71 (day 14) to about 0.81 (day 84). See `SYSTEM_CARD.md` for the operating point, subgroup failure modes and monitoring plan.
+Test ROC-AUC rises from 0.712 (day 14) to 0.721 (day 28), 0.791 (day 56) and 0.813 (day 84). See `SYSTEM_CARD.md` for the operating point, subgroup failure modes and monitoring plan.
 
 ## Repository layout
 README.md SYSTEM_CARD.md DATA_CONTRACT.md requirements.txt pytest.ini app.py
