@@ -1,0 +1,19 @@
+# environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ipynb_checkpoints/
+
+# generated outputs are rebuilt by prepare.py / train.py
+outputs/*
+!outputs/.gitkeep
+
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# large raw table (>50 MB) - fetched by: python src/download_data.py
+data/raw/studentVle.csv
+*.zip
