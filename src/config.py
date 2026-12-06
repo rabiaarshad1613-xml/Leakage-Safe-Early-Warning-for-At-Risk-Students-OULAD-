@@ -1,5 +1,7 @@
-"""Central configuration: every path, seed and column name lives here.
+﻿"""Central configuration: every path, seed and column name lives here.
 
+All paths are built relative to the repository root, so the project runs
+from any clone location without editing hardcoded paths.
 """
 from pathlib import Path
 
@@ -62,3 +64,30 @@ VAL_PRESENTATIONS = ["2014B"]
 TEST_PRESENTATIONS = ["2014J"]
 
 SEED = 42
+
+# ---------------------------------------------------------------- feature lists (used by train.py, app.py, tests)
+CATEGORICAL_FEATURES = [
+    "code_module", "gender", "region", "highest_education",
+    "imd_band", "age_band", "disability",
+]
+NUMERIC_FEATURES = [
+    # static (known at enrolment)
+    "num_of_prev_attempts", "studied_credits", "date_registration",
+    "module_presentation_length",
+    # VLE behaviour before the cutoff day
+    "clicks_total", "clicks_prestart", "clicks_last7", "clicks_prev7", "clicks_trend",
+    "active_days", "distinct_sites",
+    "clicks_forum", "clicks_quiz", "clicks_content", "clicks_resource",
+    "days_since_last_active", "max_gap_days",
+    # assessments due and submitted before the cutoff day
+    "n_assessments_due", "n_submitted", "n_late", "mean_score", "submit_rate",
+]
+FEATURE_COLUMNS = CATEGORICAL_FEATURES + NUMERIC_FEATURES
+
+# ---------------------------------------------------------------- decision costs (threshold tuning on validation)
+# Missing an at-risk student (false negative) is assumed 5x as costly as an
+# unnecessary tutor contact (false positive). Documented in SYSTEM_CARD.md.
+COST_FN = 5.0
+COST_FP = 1.0
+PREDICTIONS = OUTPUTS / "predictions.parquet"        # val/test scores for the dashboard
+SUBGROUP_COLUMNS = ["age_band", "gender", "disability", "imd_band", "code_module"]
