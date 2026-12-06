@@ -1,45 +1,53 @@
-# CS-808 — Leakage-Safe Early Warning for At-Risk Students (OULAD)
+﻿# CS-808 - Leakage-Safe Early Warning for At-Risk Students (OULAD)
 
-End-to-end, locally reproducible pipeline that predicts, at week *k* of a course, whether a student will **fail or withdraw**. It uses the Open University Learning Analytics Dataset (7 linked tables, ~10.6M daily click logs) and covers: data contract → leakage-safe cutoff-based features → chronological modelling → automated tests → 4-tab Streamlit dashboard.
+An end-to-end, locally reproducible pipeline that predicts, at week *k* of a course, whether a student will **fail or withdraw**, using only behaviour recorded before week *k*. Built on the Open University Learning Analytics Dataset (7 linked tables, 10.66M daily click logs).
 
-## Quickstart (from the repo root)
+**Pipeline:** data contract -> DuckDB SQL feature prep at 4 cutoff days -> chronological, student-disjoint split -> baselines vs logistic regression vs gradient boosting in one scikit-learn Pipeline -> cost-tuned threshold -> 16 pytest checks -> 4-tab Streamlit dashboard.
+
+## Quickstart (from the repository root, Python 3.11-3.13)
 ```bash
 pip install -r requirements.txt
-python src/download_data.py          # fetches the large studentVle.csv and verifies hashes
+python src/download_data.py          # fetches studentVle.csv (~433 MB) and verifies all SHA-256 hashes
 python src/prepare.py && python src/train.py && pytest
 streamlit run app.py
 ```
-`download_data.py --verify` re-checks the SHA-256 of every raw file. Offline: `python src/download_data.py --from-zip path/to/oulad.zip`.
+Expected: `16 passed`, then the dashboard at http://localhost:8501. Offline: `python src/download_data.py --from-zip path/to/oulad.zip`.
+
+## Headline results (test set = 2014J, cutoff day 28)
+| Model | Test ROC-AUC | Test PR-AUC |
+|---|---|---|
+| Naive prior | 0.500 | 0.384 |
+| Low-engagement rule | 0.669 | 0.554 |
+| **Logistic regression (deployed)** | **0.721** | **0.586** |
+| Hist. gradient boosting | 0.719 | 0.592 |
+
+Test ROC-AUC rises from about 0.71 (day 14) to about 0.81 (day 84). See `SYSTEM_CARD.md` for the operating point, subgroup failure modes and monitoring plan.
 
 ## Repository layout
-```
-cs808-oulad-early-warning/
-├── README.md               # this file
-├── DATA_CONTRACT.md        # grain, keys, dtypes, ranges, missingness & leakage policy
-├── SYSTEM_CARD.md          # 1-page model / system card
-├── requirements.txt        # pinned dependencies
-├── pytest.ini              # test config (adds repo root to path)
-├── app.py                  # 4-tab Streamlit dashboard
-├── data/raw/               # 7 raw OULAD CSVs (read-only) + HASHES.json
-├── src/
-│   ├── config.py           # all paths, seeds, cutoffs, split presentations
-│   ├── download_data.py    # fetch -> extract -> hash -> read-only
-│   ├── prepare.py          # joins + cutoff-day features -> outputs/features.parquet
-│   └── train.py            # chronological split, Pipeline, baseline + 2 models -> joblib + log
-├── tests/                  # pytest: raw contract, leakage, split, smoke
-├── notebooks/              # reproducible EDA / audit notebooks (read outputs only)
-└── outputs/                # generated: features.parquet, model_bundle.joblib, logs
-```
+README.md SYSTEM_CARD.md DATA_CONTRACT.md requirements.txt pytest.ini app.py
+data/raw/ 7 raw OULAD CSVs (read-only) + HASHES.json
+src/config.py all paths, seeds, cutoffs, splits, feature lists, costs
+src/download_data.py fetch -> extract -> hash -> read-only
+src/prepare.py DuckDB SQL: joins, cutoff features, row reconciliation, integrity audit
+src/models.py shared Pipeline (clean -> impute/scale/one-hot -> model) + rule baseline
+src/train.py split, model selection on validation, cost threshold, test once, logs
+tests/ test_raw_data.py (5), test_features.py (6), test_pipeline.py (5)
+notebooks/ (optional) EDA notebooks that read outputs only
+outputs/ features.parquet, prep_log.json, model_bundle.joblib, predictions.parquet, experiment_log.json
+
+## What the 16 tests check
+- **Raw contract:** hashes, required columns, unique primary keys, foreign keys resolve, valid value domains.
+- **Features:** no leakage columns, one row per enrolment per cutoff, row counts reconcile with raw data, clicks recomputed independently in pandas match, cumulative features never decrease across cutoffs, no silent zero-filling.
+- **Model:** split is chronological and student-disjoint, imputer statistics equal train medians, scoring works with missing and unseen values, logged metrics match saved predictions, threshold re-derives from validation only.
 
 ## Team member contributions
 | Member | Contributions |
 |---|---|
 | Rabia Arshad | TODO |
-| TODO | TODO |
-| TODO | TODO |
+| Umna | TODO |
 
 ## AI usage
-TODO: say which tools were used and for what (e.g. scaffolding, debugging, Streamlit layout). Every team member has reviewed and can explain all submitted code.
+Claude (Anthropic) was used to help scaffold the repository, draft the DuckDB SQL, the scikit-learn pipeline, the pytest suite and the Streamlit layout, and to help debug environment setup. All results were produced by running the code on the real data. Every team member has reviewed the code and can explain each file, query and test.
 
 ## Data citation
-Kuzilek, J., Hlosta, M., & Zdrahal, Z. (2017). Open University Learning Analytics dataset. *Scientific Data*, 4, 170171. CC BY 4.0. DOI 10.24432/C5KK69.
+Kuzilek, J., Hlosta, M., and Zdrahal, Z. (2017). Open University Learning Analytics dataset. *Scientific Data*, 4, 170171. CC BY 4.0. DOI 10.24432/C5KK69.

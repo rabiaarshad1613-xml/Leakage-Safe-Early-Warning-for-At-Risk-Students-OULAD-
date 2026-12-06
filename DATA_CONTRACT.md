@@ -1,64 +1,62 @@
-# Data Contract — Open University Learning Analytics Dataset (OULAD)
+﻿# Data Contract - Open University Learning Analytics Dataset (OULAD)
 
-> Draft, written from the published dataset description. Check every count and range against the real files after running `python src/download_data.py`, then fill in the TODOs.
-
-## Provenance & license
+## Provenance and license
 | Item | Value |
 |---|---|
 | Source | UCI Machine Learning Repository, dataset id 349 (originally analyse.kmi.open.ac.uk) |
 | DOI | 10.24432/C5KK69 |
-| Citation | Kuzilek, Hlosta & Zdrahal, *Scientific Data* 4:170171 (2017) |
+| Citation | Kuzilek, Hlosta and Zdrahal, *Scientific Data* 4:170171 (2017) |
 | License | CC BY 4.0 |
-| Coverage | 7 modules, 22 module-presentations (2013B, 2013J, 2014B, 2014J), ~32.6k students, ~10.6M daily click rows |
-| Integrity | SHA-256 of all 7 files in `data/raw/HASHES.json` (committed); raw files are read-only |
-| Storage | The 6 small CSVs are committed. `studentVle.csv` (~433 MB) is gitignored and fetched by `src/download_data.py` |
+| Integrity | SHA-256 of all 7 raw files in `data/raw/HASHES.json` (committed); raw files are read-only; re-checked by `pytest` and dashboard Tab 1 |
+| Storage | 6 small CSVs committed; `studentVle.csv` (~433 MB) gitignored and fetched by `python src/download_data.py`, then verified against the committed hash |
 
-**Time convention:** every `date` column is **days relative to the module-presentation start** (negative = before the start). There are no calendar dates.
+**Time convention:** every `date` column is days relative to the module-presentation start (negative = before start). There are no calendar dates.
 
-## Tables & keys
-| Table | Grain (one row =) | Primary key | Foreign keys |
-|---|---|---|---|
-| `courses` | one module presentation | (`code_module`, `code_presentation`) | — |
-| `assessments` | one assessment | `id_assessment` | (`code_module`, `code_presentation`) → courses |
-| `vle` | one online learning resource | `id_site` | (`code_module`, `code_presentation`) → courses |
-| `studentInfo` | one **student × module presentation** (enrolment) | (`code_module`, `code_presentation`, `id_student`) | → courses |
-| `studentRegistration` | one enrolment | same as studentInfo | → studentInfo |
-| `studentAssessment` | one submission | (`id_assessment`, `id_student`) | → assessments, → studentInfo |
-| `studentVle` | daily clicks of one student on one resource | none (TODO: check for duplicate rows) | `id_site` → vle, enrolment key → studentInfo |
+## Tables, grain and keys (row counts from the real files)
+| Table | Rows | Grain (one row =) | Primary key | Foreign keys |
+|---|---|---|---|---|
+| `courses` | 22 | module presentation | (`code_module`, `code_presentation`) | - |
+| `assessments` | 206 | assessment | `id_assessment` | module presentation -> courses |
+| `vle` | 6,364 | online resource | `id_site` | module presentation -> courses |
+| `studentInfo` | 32,593 | enrolment (student x module presentation) | (`code_module`, `code_presentation`, `id_student`) | -> courses |
+| `studentRegistration` | 32,593 | enrolment | same as studentInfo | -> studentInfo |
+| `studentAssessment` | 173,912 | submission | (`id_assessment`, `id_student`) | -> assessments |
+| `studentVle` | 10,655,280 | one student's clicks on one resource on one day | none | `id_site` -> vle; enrolment -> studentInfo |
 
-**Modelling grain:** one row per **enrolment** (student × module presentation), with features computed at a cutoff day *k*.
-**Repeated entity:** `id_student` (a student can appear in several presentations). Splits are chronological by presentation, and the tests report how many students appear in more than one split.
+All primary keys are unique and all foreign keys resolve (0 orphan rows), enforced by `tests/test_raw_data.py`.
+
+**Modelling grain:** one row per enrolment per cutoff day *k* (14, 28, 56, 84), in `outputs/features.parquet`.
+**Repeated entity:** `id_student`. Splits are chronological by presentation and student-disjoint.
 
 ## Join rules
-- All aggregates (clicks, submissions) are computed per enrolment first, then **LEFT JOINed** onto `studentInfo`. The row count must equal the number of studentInfo rows (checked in `prepare.py` and in the tests).
-- A student with no clicks before the cutoff gets `clicks = 0`. That is a real observed zero (no activity was logged), not imputation, and it is documented as such.
-- Orphan keys (e.g. an `id_site` not in `vle`) are counted and logged, never silently dropped.
+- Clicks and submissions are aggregated per enrolment first, then LEFT JOINed onto `studentInfo`; `prepare.py` stops with an error if any join changes the row count.
+- No logged clicks before the cutoff is an observed zero (count features = 0). Undefined values (`days_since_last_active` for never-active students, `mean_score` with no submission) stay NaN.
 
-## Column types & valid ranges (TODO: confirm on real data)
-| Column | dtype | Valid range / values |
-|---|---|---|
-| `final_result` | category | Pass, Distinction, Fail, Withdrawn |
-| `age_band` | category | 0-35, 35-55, 55<= |
-| `imd_band` | ordered category | 0-10% … 90-100% (has missing values) |
-| `highest_education`, `region`, `gender`, `disability` | category | see the raw file |
-| `num_of_prev_attempts`, `studied_credits` | int | ≥ 0 |
-| `module_presentation_length` | int | > 0 days |
-| `score` | float | 0–100 (missing allowed) |
-| `sum_click` | int | > 0 |
-| `date_registration` | int | days; usually ≤ 0 |
-| `weight` | float | 0–100; exams 100 |
+## Valid ranges (enforced by tests on the real data)
+`score` 0-100; `sum_click` > 0; `module_presentation_length` > 0; `final_result` in {Pass, Distinction, Fail, Withdrawn}; count features >= 0; `submit_rate` in [0, 1]; `days_since_last_active` >= 1.
 
 ## Missing-value policy
-- `"?"` and empty strings are read as `NaN`. **Never zero-filled.**
-- `imd_band`: missing is kept as an explicit `Unknown` category and its share is reported.
-- `assessments.date` missing (usually final exams) means "no fixed date". These rows are excluded from cutoff-based features.
-- `score` missing means the score was not recorded. It is kept as NaN and handled by imputation inside the training pipeline only.
+- `"?"` and empty strings become NULL at read time (DuckDB `nullstr`), never zero.
+- `imd_band`: 1,111 enrolments missing -> explicit category `Unknown`.
+- `assessments.date` missing (final exams) -> excluded from cutoff-based features.
+- At day 28, `mean_score` is missing for about 29% of enrolments and `submit_rate` for about 18% (nothing due or submitted yet). Kept as NaN and imputed by the train-only median inside the model pipeline.
 
-## Target & leakage exclusions
-- `at_risk = 1` if `final_result ∈ {Fail, Withdrawn}`, otherwise 0.
-- **Never used as features:** `date_unregistration` (it reveals withdrawal), `final_result`, and **any event with date ≥ cutoff day** (clicks, submissions or scores after week *k*).
-- Students who unregistered **before** the cutoff day are excluded from that cutoff's dataset, since their outcome is already known.
-- `is_banked = 1` submissions (scores carried over from a previous attempt): TODO, decide whether to keep them and document the decision.
+## Data-quality decisions
+| Issue | Count | Decision |
+|---|---|---|
+| Exact duplicate `studentVle` rows | 787,170 | Kept and summed: OULAD has no session id, so identical rows may be separate sessions on the same day. Count reported. |
+| Banked assessment scores (`is_banked = 1`) | 1,909 | Excluded from score features (carried over from an earlier attempt, not new behaviour). |
+| Orphan click rows (unknown site or enrolment) | 0 | Would be counted and logged, never dropped silently. |
 
-## Row reconciliation
-Logged to `outputs/prep_log.json`: studentInfo rows → after joins → after excluding pre-cutoff withdrawals → final, per cutoff day.
+## Target and leakage exclusions
+- `at_risk = 1` if `final_result` is Fail or Withdrawn, otherwise 0.
+- Never features: `date_unregistration` (reveals withdrawal), `final_result`, identifiers, and any event dated on or after the cutoff day.
+- Students already unregistered before day *k* are excluded from that cutoff (their outcome is known).
+
+## Row reconciliation (`outputs/prep_log.json`)
+| Cutoff | studentInfo | after joins | excluded (already withdrawn) | final rows | at-risk rate |
+|---|---|---|---|---|---|
+| day 14 | 32,593 | 32,593 | 4,465 | 28,128 | 0.453 |
+| day 28 | 32,593 | 32,593 | 5,040 | 27,553 | 0.442 |
+| day 56 | 32,593 | 32,593 | 6,061 | 26,532 | 0.420 |
+| day 84 | 32,593 | 32,593 | 6,860 | 25,733 | 0.402 |
